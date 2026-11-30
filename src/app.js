@@ -2086,7 +2086,7 @@ window.pfeilerlUpdate=()=>{
   document.getElementById('updx').onclick=()=>d.remove();
 };
 
-if(typeof window.__pfeilerlTest==='function') window.__pfeilerlTest({MODES,CATS,checkout,classify,fitCal,triangulate,startGame,throwDart,nextVisit,undo,getGame:()=>game,setup,loadRecords,onlClick,tvClick,profClick,coachClick,drawStats,sv,newAchievements,gameKey,VERSION,dupName,makeCode,endGameForTest:()=>endGame(),camErrText,CAM_MODES,fitH,projH,invH,isAngled,findTip,locate,ncc,autoCalibrate,fitEllipse,rotateAll,rotPending,confirmRotation,edgeRefine,edgeMeasure,edgeStats,edgePrep,hScale,edgeFit,acColorMask,acExtremes,candOf,voteRotation,getLastChoice:()=>lastChoice,acFindEllipse,acScore,acInit,acH,acRefine,acDigitCorr,acRotQ,untrusted,validGame,validCode,mergeBackup,quickModes,rememberPlayers,addRegular,localRecs,getOnl:()=>onl,getTv:()=>tv,els:null});
+if(typeof window.__pfeilerlTest==='function') window.__pfeilerlTest({MODES,CATS,checkout,classify,fitCal,triangulate,startGame,throwDart,nextVisit,undo,getGame:()=>game,setup,loadRecords,onlClick,tvClick,profClick,coachClick,drawStats,sv,newAchievements,gameKey,VERSION,dupName,makeCode,endGameForTest:()=>endGame(),camErrText,CAM_MODES,fitH,projH,invH,isAngled,findTip,locate,ncc,autoCalibrate,fitEllipse,rotateAll,rotPending,confirmRotation,edgeRefine,distPx,undistPx,fitLens,edgeMeasure,edgeStats,edgePrep,hScale,edgeFit,acColorMask,acExtremes,candOf,voteRotation,getLastChoice:()=>lastChoice,acFindEllipse,acScore,acInit,acH,acRefine,acDigitCorr,acRotQ,untrusted,validGame,validCode,mergeBackup,quickModes,rememberPlayers,addRegular,localRecs,getOnl:()=>onl,getTv:()=>tv,els:null});
 applyTheme();
 renderSetup();
 })();

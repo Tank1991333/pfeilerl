@@ -223,6 +223,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    hits.forEach(([X,Y,want])=>{const tips=cams.map((pr,i)=>{const [x,y]=pr(X,Y);return {c:cals[i],t:{x,y}};});const P=api.locate(tips);const d=P&&api.classify(P[0],-P[1]);
      const lab=d?(d.seg===25?(d.mult===2?'50':'25'):(['','S','D','T'][d.mult]+d.seg)):'–';got.push(lab);if(lab===want) good++;});
    ok(good===hits.length,'T20, D1, Bull, S11 und S14 aus drei schrägen Kameras richtig erkannt',got.join(', '));
+   // dieselben Würfe durch eine Weitwinkel-Linse: Spitzen liegen verzerrt im Bild, die Kalibrierung kennt k
+   {const K=-0.15,AR=16/9,dist=(x,y)=>{const [u,v]=api.distPx(K,AR,1,x*AR,y);return {x:u/AR,y:v};};
+    const inv=api.undistPx(K,AR,1,...api.distPx(K,AR,1,1.7,0.9));
+    const kc=cals.map(c=>Object.assign({},c,{k:K,ar:AR}));let g2=0;const got2=[];
+    hits.forEach(([X,Y,want])=>{const P=api.locate(cams.map((pr,i)=>({c:kc[i],t:dist(...pr(X,Y))})));const d=P&&api.classify(P[0],-P[1]);
+      const lab=d?(d.seg===25?(d.mult===2?'50':'25'):(['','S','D','T'][d.mult]+d.seg)):'–';got2.push(lab);if(lab===want) g2++;});
+    ok(g2===hits.length&&Math.hypot(inv[0]-1.7,inv[1]-0.9)<1e-6,'Mit Linsenverzerrung: Würfe richtig, Entzerren kehrt Verzerren um',got2.join(', '));}
    const one=api.locate([{c:cals[1],t:(()=>{const [x,y]=cams[1](0,103);return {x,y};})()}]);
    ok(one&&Math.hypot(one[0],one[1]-103)<0.5,'Eine schräge Kamera allein findet den Punkt auch',one&&one.map(v=>v.toFixed(2)).join(', '));
    // flache Kamera (knapp über der Oberfläche) bleibt flach
@@ -259,7 +266,20 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const worst=k=>Math.max(...prec.map(s=>s[k]));
    ok(prec.length===3&&worst('rel')<0.5&&worst('rad')<0.5&&worst('ang')<0.3&&worst('ctr')<0.5,'Selbstprüfung nach Kantenverfeinerung: Reprojektion < 0,5 %, Radien und Zentrum < 0,5 mm, Winkel < 0,3°',
      prec.map(s=>`${s.rel.toFixed(2)} %, ${s.rad.toFixed(2)} mm, ${s.ang.toFixed(2)}°, ${s.ctr.toFixed(2)} mm`).join(' | '));
-   ok(ok3===3,'Drei simulierte Kameras ohne Klicken kalibriert, richtige Lage unter den Kandidaten (Würfe klären sie)',info.join(' | '));}
+   ok(ok3===3,'Drei simulierte Kameras ohne Klicken kalibriert, richtige Lage unter den Kandidaten (Würfe klären sie)',info.join(' | '));
+   // Weitwinkel mit Tonnenverzerrung wie bei günstigen USB-Kameras: Linsenkorrektur muss sie herausrechnen
+   const KD=-0.12,lens=[];
+   for(const g of [17,137,257]){
+     const pr=mk(g*Math.PI/180,260,70,0.62,16/9),T=[[0,170],[170,0],[0,-170],[-170,0]].map(([X,Y])=>{const [u,v]=pr(X,Y);return [u*W,v*Hh];}),Ht=api.acH(T);
+     const data=new Uint8ClampedArray(W*Hh*4);
+     for(let y=0;y<Hh;y++) for(let x=0;x<W;x++){const [ux,uy]=api.undistPx(KD,W,Hh,x+0.5,y+0.5),P=api.invH(Ht,ux,uy),c=P?colOf(P[0],P[1]):[138,143,150],j=(y*W+x)*4;data[j]=c[0];data[j+1]=c[1];data[j+2]=c[2];data[j+3]=255;}
+     const r=api.autoCalibrate({width:W,height:Hh,data});
+     if(!r.ok||!r.stats){lens.push(null);continue;}
+     let mx=1e9;for(const pts of r.alts){const H=api.acH([1,2,3,4].map(k=>[pts[k].ix*W,pts[k].iy*Hh]));let m=0;for(let X=-150;X<=150;X+=30) for(let Y=-150;Y<=150;Y+=30){if(Math.hypot(X,Y)>170) continue;const [u,v]=api.projH(Ht,X,Y),Q=api.invH(H,u,v);m=Math.max(m,Math.hypot(Q[0]-X,Q[1]-Y));}mx=Math.min(mx,m);}
+     lens.push({k:r.k,rel:r.stats.rel,rad:r.stats.rad,mx});
+   }
+   ok(lens.every(l=>l&&Math.abs(l.k-KD)<0.04&&l.rel<0.5&&l.rad<0.5&&l.mx<6),'Tonnenverzerrung erkannt und herausgerechnet (k ≈ −0,12, Reprojektion < 0,5 %, Radien < 0,5 mm)',
+     lens.map(l=>l?`k ${l.k.toFixed(3)}, ${l.rel.toFixed(2)} %, ${l.rad.toFixed(2)} mm, max ${l.mx.toFixed(1)} mm`:'–').join(' | '));}
 
   console.log(`\n${passed} bestanden, ${failed} fehlgeschlagen`);
   process.exit(failed?1:0);

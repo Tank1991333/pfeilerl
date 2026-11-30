@@ -470,7 +470,7 @@ details.more[open]>summary{margin-bottom:10px}
 (function(){
 'use strict';
 // Wird von scripts/build.mjs durch die Version aus package.json ersetzt
-const VERSION='1.7.0'.startsWith('__')?'Entwicklung':'1.7.0';
+const VERSION='1.8.0'.startsWith('__')?'Entwicklung':'1.8.0';
 const SEGS=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const store={
   get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},
@@ -2085,6 +2085,8 @@ async function camScan(){
   catch(e){cam.err=camErrText(e);return;}
   const all=await navigator.mediaDevices.enumerateDevices();
   cam.devices=all.filter(d=>d.kind==='videoinput').map((d,i)=>({id:d.deviceId,label:d.label||('Kamera '+(i+1))}));
+  // gleiche Namen (etwa dreimal „USB Camera“) durchnummerieren, damit man sie auseinanderhält
+  const seen={};cam.devices.forEach(d=>{const n=cam.devices.filter(e=>e.label===d.label).length;if(n>1){seen[d.label]=(seen[d.label]||0)+1;d.label+=` (${seen[d.label]})`;}});
   const ids=cam.devices.map(d=>d.id);
   for(let i=0;i<3;i++) if(!cam.slots[i]||!ids.includes(cam.slots[i])) cam.slots[i]=ids.find(id=>!cam.slots.includes(id))||null;
   store.set('dart.camslots',cam.slots);
@@ -2164,18 +2166,18 @@ async function selfHeal(all){
     for(const i of list){
       const c=calOf(i);if(!c||!c.H) continue;
       const img=frameImage(i,960);if(!img) continue;
-      const E=edgePrep(img),Hpx=hScale(c.H,img.width,img.height),C=edgeMeasure(E,Hpx),st=edgeStats(C,Hpx),br=boardBright(E,Hpx);
+      const E=edgePrep(img),Hpx=hScale(c.H,img.width,img.height),lk=c.k||0,C=edgeMeasure(E,Hpx,false,lk),st=edgeStats(C,Hpx,lk,img.width,img.height),br=boardBright(E,Hpx,lk);
       if(!c.stats0){c.stats0=c.stats||st;c.stats=c.stats||st;c.sharp=c.sharp||st.sharp;c.bright=c.bright||br;store.set('dart.camcal',cam.cal);continue;}
       // Maßstab bleibt die Messung direkt nach der Kalibrierung (stats0), damit sich Abweichungen nicht einschleichen
       const msgs=[],base=c.stats0;
       let moved=st.count<base.count*0.45||st.med>Math.max(1.5,base.med*3);
       if(!moved&&st.count>=40&&st.med>Math.max(0.5,base.med*1.5)){
         // kleine Drift (Wärme, Erschütterung): an den Kanten nachführen, Lage der 20 bleibt
-        const ref=edgeRefine(img,Hpx);
+        const ref=edgeRefine(img,Hpx,lk);
         // nur übernehmen, wenn so gut wie direkt nach der Kalibrierung, sonst ganz neu kalibrieren
         if(ref.stats.count>=40&&ref.stats.rel<Math.min(CAL_OK,Math.max(0.25,base.rel*1.5))){
           const pts=CAL_PTS.map(([,X,Y])=>{const [u,v]=projH(ref.H,X,Y);return {X,Y,ix:u/img.width,iy:v/img.height};}),fit=fitCal(pts);
-          if(fit.p&&fit.H){Object.assign(c,fit,{pts,stats:ref.stats});altCache.delete(c);cam.masks=[];cam.ref=[];store.set('dart.camcal',cam.cal);changed=true;}
+          if(fit.p&&fit.H){Object.assign(c,fit,{pts,stats:ref.stats,k:ref.k});altCache.delete(c);cam.masks=[];cam.ref=[];store.set('dart.camcal',cam.cal);changed=true;}
         }else moved=true;// Nachführen reicht nicht: ganz neu kalibrieren
       }
       if(moved){
@@ -2402,9 +2404,9 @@ function acRotQ(H,deg){
   return AC_REF.map(([X,Y])=>projH(H,X*Math.cos(a)+Y*Math.sin(a),-X*Math.sin(a)+Y*Math.cos(a)));
 }
 /* Helligkeit im Zahlenring je Segment, verglichen mit dem Muster ein-/zweistellig */
-function acDigitCorr(img,H){
+function acDigitCorr(img,H,k=0){
   const w=[],g=[];
-  const P=(r,deg)=>{const a=deg*Math.PI/180;return projH(H,r*Math.sin(a),r*Math.cos(a));};
+  const P=(r,deg)=>{const a=deg*Math.PI/180;return projD(H,k,img.width,img.height,r*Math.sin(a),r*Math.cos(a));};
   for(let k=0;k<20;k++){
     let s=0,n=0;
     for(let o=-7;o<=7;o+=1.5) for(const r of [181,186,191,196]){
@@ -2440,9 +2442,9 @@ function autoCalibrate(img,full){
   if(!best||best.score<0.12) return {ok:false,why:'Board nur unsicher erkannt. Licht prüfen, Darts aus dem Board nehmen oder von Hand kalibrieren.',score:best&&best.score};
   // Feinarbeit an Ringübergängen und Drähten, in voller Auflösung (Drehung spielt dafür keine Rolle)
   const big=full||img,Hc=hScale(best.H,big.width/img.width,big.height/img.height);
-  const ref=edgeRefine(big,Hc),Hg=ref.stats.count>=40&&ref.stats.med<6?ref.H:Hc;
+  const ref=edgeRefine(big,Hc),good=ref.stats.count>=40&&ref.stats.med<6,Hg=good?ref.H:Hc,lk=good?ref.k:0;
   // Farben wiederholen sich alle 36°: die Zahlen entscheiden, wo die 20 liegt
-  const rots=[];for(let j=0;j<10;j++){const Q=acRotQ(Hg,j*36),H=acH(Q);if(H) rots.push({Q,H,...acDigitCorr(big,H)});}
+  const rots=[];for(let j=0;j<10;j++){const Q=acRotQ(Hg,j*36),H=acH(Q);if(H) rots.push({Q,H,...acDigitCorr(big,H,lk)});}
   rots.sort((a,b)=>b.corr-a.corr);
   const top=rots[0],margin=top.corr-(rots[1]?rots[1].corr:0);
   const fin={H:top.H};
@@ -2450,9 +2452,9 @@ function autoCalibrate(img,full){
   const pts=ptsOf(fin.H);
   // alle zehn möglichen Lagen der 20, die wahrscheinlichste zuerst; ist sie unsicher, klären die ersten Würfe (locate)
   const alts=[pts].concat(rots.slice(1).map(r=>ptsOf(r.H)));
-  const st=ref.stats.count>=40?edgeStats(edgeMeasure(ref.E,fin.H),fin.H):null;
+  const st=ref.stats.count>=40?edgeStats(edgeMeasure(ref.E,fin.H,false,lk),fin.H,lk,big.width,big.height):null;
   return {ok:true,pts,alts,altCorr:rots.map(r=>r.corr),score:best.score,corr:top.corr,margin,sure:top.corr>0.35&&margin>0.12,
-    stats:st,sharp:st?st.sharp:0,bright:boardBright(ref.E,fin.H)};
+    stats:st,sharp:st?st.sharp:0,bright:boardBright(ref.E,fin.H,lk),k:lk};
 }
 
 /* ---------- Verfeinerung an Ringübergängen und Drähten, Selbstprüfung ----------
@@ -2473,10 +2475,10 @@ function bil(a,W,H,x,y){
   return a[k]*(1-fx)*(1-fy)+a[k+1]*fx*(1-fy)+a[k+W]*(1-fx)*fy+a[k+W+1]*fx*fy;
 }
 /* Stärkste Kante (Helligkeit und Sättigung) auf der Strecke P0→P1 in der Board-Ebene: Lage t (0 bis 1) und Stärke */
-function edgeAlong(E,Hpx,P0,P1,n){
+function edgeAlong(E,Hpx,P0,P1,n,k=0){
   const v=[];
-  for(let k=0;k<=n;k++){
-    const t=k/n,[u,w]=projH(Hpx,P0[0]+(P1[0]-P0[0])*t,P0[1]+(P1[1]-P0[1])*t);
+  for(let k2=0;k2<=n;k2++){
+    const t=k2/n,[u,w]=projD(Hpx,k,E.W,E.H,P0[0]+(P1[0]-P0[0])*t,P0[1]+(P1[1]-P0[1])*t);
     const a=bil(E.g,E.W,E.H,u,w);if(isNaN(a)) return null;v.push([a,bil(E.s,E.W,E.H,u,w)]);
   }
   const dd=[];let best=-1,bi=-1;
@@ -2491,34 +2493,46 @@ const polar=(r,deg)=>{const a=deg*Math.PI/180;return [r*Math.sin(a),r*Math.cos(a
 /* Suchfenster je Ringübergang (mm). Grob: weit, aber so, dass kein Nachbar-Übergang hineinfällt; fein: eng */
 const RING_WIN={6.35:[2.5,11],15.9:[11,45],99:[60,105.5],107:[100.5,150],162:[125,168],170:[163.5,180]};
 /* Alle Kanten messen; liefert Punktpaare {u,w (Bild), X,Y (Board, Soll), kind, R oder deg, str} */
-function edgeMeasure(E,Hpx,coarse){
+function edgeMeasure(E,Hpx,coarse,k=0){
   const C=[];
   for(const R of RING_R){
     const bull=R<20,step=bull?15:3;
     const [r0,r1]=coarse?RING_WIN[R]:[R-(bull?2.8:3.5),R+(bull?2.8:3.5)],n=Math.max(24,Math.round((r1-r0)*4));
     for(let a=bull?0:1.5;a<360;a+=step){
       if(!bull&&Math.abs(((a-9)%18+18)%18-9)>7.5) continue;// nicht genau auf einem Draht messen
-      const e=edgeAlong(E,Hpx,polar(r0,a),polar(r1,a),n);if(!e) continue;
-      const rm=r0+(r1-r0)*e.t,[u,w]=projH(Hpx,...polar(rm,a)),[X,Y]=polar(R,a);
+      const e=edgeAlong(E,Hpx,polar(r0,a),polar(r1,a),n,k);if(!e) continue;
+      const rm=r0+(r1-r0)*e.t,[u,w]=projD(Hpx,k,E.W,E.H,...polar(rm,a)),[X,Y]=polar(R,a);
       C.push({u,w,X,Y,kind:'r',R,str:e.str});
     }
   }
   const ws=coarse?7:2.5;
-  for(let k=0;k<20;k++){
-    const d0=k*18+9;
+  for(let j=0;j<20;j++){
+    const d0=j*18+9;
     for(const r of WIRE_R){
-      const e=edgeAlong(E,Hpx,polar(r,d0-ws),polar(r,d0+ws),Math.round(ws*20));if(!e) continue;
-      const dm=d0-ws+2*ws*e.t,[u,w]=projH(Hpx,...polar(r,dm)),[X,Y]=polar(r,d0);
+      const e=edgeAlong(E,Hpx,polar(r,d0-ws),polar(r,d0+ws),Math.round(ws*20),k);if(!e) continue;
+      const dm=d0-ws+2*ws*e.t,[u,w]=projD(Hpx,k,E.W,E.H,...polar(r,dm)),[X,Y]=polar(r,d0);
       C.push({u,w,X,Y,kind:'w',deg:d0,str:e.str});
     }
   }
   return C;
 }
 const hScale=(H,sx,sy)=>[H[0]*sx,H[1]*sx,H[2]*sx,H[3]*sy,H[4]*sy,H[5]*sy,H[6],H[7]];
+/* Linsenverzerrung (Weitwinkel, tonnenförmig): ein radialer Koeffizient k um die Bildmitte, Abstände in
+   Bildhöhen. distPx: ideales (perspektivisches) Bild → echtes Kamerabild, undistPx umgekehrt. */
+function distPx(k,W,Hh,u,v){if(!k) return [u,v];const x=(u-W/2)/Hh,y=(v-Hh/2)/Hh,f=1+k*(x*x+y*y);return [W/2+x*f*Hh,Hh/2+y*f*Hh];}
+function undistPx(k,W,Hh,u,v){
+  if(!k) return [u,v];const xd=(u-W/2)/Hh,yd=(v-Hh/2)/Hh;let x=xd,y=yd;
+  for(let i=0;i<10;i++){const f=1+k*(x*x+y*y);x=xd/f;y=yd/f;}
+  return [W/2+x*Hh,Hh/2+y*Hh];
+}
+const projD=(H,k,W,Hh,X,Y)=>{const [u,v]=projH(H,X,Y);return distPx(k,W,Hh,u,v);};
+/* dasselbe in relativen Bildkoordinaten (0 bis 1) einer gespeicherten Kalibrierung */
+const undN=(c,x,y)=>{if(!c.k) return [x,y];const ar=c.ar||16/9,[u,v]=undistPx(c.k,ar,1,x*ar,y);return [u/ar,v];};
 /* Homographie aus vielen Punktpaaren, robust: Ringe und Drähte getrennt filtern (sonst hielte die Mehrheit der
    Ringpunkte die Drähte bei leicht falscher Drehung für Ausreißer) und gleich stark gewichten. */
-function edgeFit(C,W,Hh){
-  let use=C,H=null;
+function edgeFit(C,W,Hh,k=0){
+  // gemessene Punkte zuerst entzerren, dann gilt die reine Perspektive
+  let use=C.map(c=>{const [u,w]=undistPx(k,W,Hh,c.u,c.w);return Object.assign({},c,{u,w});}),H=null;
   for(let rep=0;rep<3;rep++){
     const nr=use.filter(c=>c.kind==='r').length,nw=use.length-nr;if(nr<12||nw<12) return H;
     const rows=[],rhs=[];
@@ -2539,12 +2553,12 @@ function circleCenter(P){
 /* Selbstprüfung. rel: Reprojektionsfehler in Pixeln (gemessene Kante gegen abgebildeten Sollpunkt), in % des
    Board-Radius im Bild. Radien, Winkel und Zentrum in mm bzw. Grad auf dem Board, als Median (robust gegen
    einzelne Ausreißer, etwa durch einen Dart im Board). med: mittlere Abweichung auf dem Board in mm. */
-function edgeStats(C,H){
+function edgeStats(C,H,k=0,W=1,Hh=1){
   const med=a=>a.length?a.slice().sort((x,y)=>x-y)[a.length>>1]:null;
   let str=0;const rings={},ds=[],rad=[],ang=[],px=[];
   C.forEach(c=>{
-    const [pu,pv]=projH(H,c.X,c.Y);px.push((pu-c.u)**2+(pv-c.w)**2);str+=c.str;
-    const Q=invH(H,c.u,c.w);if(!Q) return;ds.push(Math.hypot(Q[0]-c.X,Q[1]-c.Y));
+    const [pu,pv]=projD(H,k,W,Hh,c.X,c.Y);px.push((pu-c.u)**2+(pv-c.w)**2);str+=c.str;
+    const Q=invH(H,...undistPx(k,W,Hh,c.u,c.w));if(!Q) return;ds.push(Math.hypot(Q[0]-c.X,Q[1]-c.Y));
     if(c.kind==='r'){rad.push(Math.abs(Math.hypot(Q[0],Q[1])-c.R));(rings[c.R]=rings[c.R]||[]).push(Q);}
     else if(Math.hypot(c.X,c.Y)>=118){let a=Math.atan2(Q[0],Q[1])*180/Math.PI;a=((a-c.deg)%360+540)%360-180;ang.push(Math.abs(a));}// Winkel nur außen sinnvoll messbar
   });
@@ -2556,20 +2570,36 @@ function edgeStats(C,H){
     ctr:cs.length?med(cs.map(c=>Math.hypot(c[0],c[1]))):null,sharp:C.length?str/C.length:0};
 }
 /* Verfeinern: messen, neu rechnen, bis es stabil ist; Ergebnis mit Selbstprüfung auf frischer Messung */
-function edgeRefine(img,Hpx){
-  const E=edgePrep(img);let H=Hpx,C=[];
-  for(let it=0;it<7;it++){
-    C=edgeMeasure(E,H,it<3);if(C.length<40) break;
-    const H2=edgeFit(C,img.width,img.height);if(!H2) break;
+/* Wie gut passen die Kanten bei Linsenkoeffizient k? Mittlerer Pixelfehler ohne die schlechtesten 20 % */
+function lensCost(C,W,Hh,k){
+  const H=edgeFit(C,W,Hh,k);if(!H) return {cost:1e9,H:null};
+  const e=C.map(c=>{const [u,v]=projD(H,k,W,Hh,c.X,c.Y);return (u-c.u)**2+(v-c.w)**2;}).sort((a,b)=>a-b).slice(0,Math.ceil(C.length*0.8));
+  return {cost:e.reduce((a,b)=>a+b,0)/e.length,H};
+}
+/* Goldener Schnitt über k (Weitwinkel: negativ, tonnenförmig) */
+function fitLens(C,W,Hh){
+  let a=-0.5,b=0.3;const g=(Math.sqrt(5)-1)/2;let x1=b-g*(b-a),x2=a+g*(b-a),f1=lensCost(C,W,Hh,x1),f2=lensCost(C,W,Hh,x2);
+  for(let i=0;i<22;i++){if(f1.cost<f2.cost){b=x2;x2=x1;f2=f1;x1=b-g*(b-a);f1=lensCost(C,W,Hh,x1);}else{a=x1;x1=x2;f1=f2;x2=a+g*(b-a);f2=lensCost(C,W,Hh,x2);}}
+  const r=f1.cost<f2.cost?{k:x1,...f1}:{k:x2,...f2},z=lensCost(C,W,Hh,0);
+  // nur übernehmen, wenn die Korrektur spürbar hilft (sonst bleibt k bei 0)
+  return r.H&&r.cost<z.cost*0.9?r:{k:0,...z};
+}
+function edgeRefine(img,Hpx,k0=0){
+  const E=edgePrep(img),W=img.width,Hh=img.height;let H=Hpx,C=[],k=k0;
+  for(let it=0;it<10;it++){
+    C=edgeMeasure(E,H,it<3,k);if(C.length<40) break;
+    let H2;
+    if(it>=2){const L=fitLens(C,W,Hh);H2=L.H;k=L.k;}else H2=edgeFit(C,W,Hh,k);
+    if(!H2) break;
     const moved=AC_REF.reduce((m,[X,Y])=>{const a=projH(H,X,Y),b=projH(H2,X,Y);return Math.max(m,Math.hypot(a[0]-b[0],a[1]-b[1]));},0);
-    H=H2;if(it>=3&&moved<0.05) break;
+    H=H2;if(it>=4&&moved<0.05) break;
   }
-  C=edgeMeasure(E,H);
-  return {H,stats:edgeStats(C,H),E};
+  C=edgeMeasure(E,H,false,k);
+  return {H,k,stats:edgeStats(C,H,k,W,Hh),E};
 }
 /* Mittlere Helligkeit im Board (für die Lichtprüfung) */
-function boardBright(E,H){
-  let s=0,n=0;for(let r=30;r<=160;r+=26) for(let a=0;a<360;a+=20){const [u,w]=projH(H,...polar(r,a)),v=bil(E.g,E.W,E.H,u,w);if(!isNaN(v)){s+=v;n++;}}
+function boardBright(E,H,k=0){
+  let s=0,n=0;for(let r=30;r<=160;r+=26) for(let a=0;a<360;a+=20){const [u,w]=projD(H,k,E.W,E.H,...polar(r,a)),v=bil(E.g,E.W,E.H,u,w);if(!isNaN(v)){s+=v;n++;}}
   return n?s/n:0;
 }
 const statText=st=>st?`Genauigkeit ${st.rel.toFixed(2).replace('.',',')} %`+(st.rad!=null?`, Radien ${st.rad.toFixed(2).replace('.',',')} mm`:'')+(st.ang!=null?`, Winkel ${st.ang.toFixed(2).replace('.',',')}°`:'')+(st.ctr!=null?`, Zentrum ${st.ctr.toFixed(2).replace('.',',')} mm`:''):'';
@@ -2581,11 +2611,11 @@ const calStale=i=>{const id=cam.slots[i];const c=id&&cam.cal[id];const ar=camAR(
    ganz außen mit Schaft und Flight im Bereich liegen), flach das Band um die Oberfläche */
 function maskOf(i){
   const c=calOf(i);if(!c) return null;
-  const key=(cam.slots[i]||'')+':'+CW+'x'+CH+':'+cam.margin+':'+(c.pts||[]).map(q=>q.ix.toFixed(4)).join(',');
+  const key=(cam.slots[i]||'')+':'+CW+'x'+CH+':'+cam.margin+':'+(c.k||0)+':'+(c.pts||[]).map(q=>q.ix.toFixed(4)).join(',');
   const m=cam.masks[i];if(m&&m.key===key) return m;
   const a=new Uint8Array(CW*CH);let n=0,y0=CH,y1=0;
   if(c.angled&&c.H){
-    for(let y=0;y<CH;y++) for(let x=0;x<CW;x++){const P=invH(c.H,(x+0.5)/CW,(y+0.5)/CH);if(P&&Math.hypot(P[0],P[1])<=300){a[y*CW+x]=1;n++;if(y<y0)y0=y;if(y>y1)y1=y;}}
+    for(let y=0;y<CH;y++) for(let x=0;x<CW;x++){const P=invH(c.H,...undN(c,(x+0.5)/CW,(y+0.5)/CH));if(P&&Math.hypot(P[0],P[1])<=300){a[y*CW+x]=1;n++;if(y<y0)y0=y;if(y>y1)y1=y;}}
   }else{
     const ys=(c.pts||[]).map(q=>q.iy);
     y0=Math.max(0,Math.floor((Math.min(...ys)-cam.margin)*CH));y1=Math.min(CH-1,Math.ceil((Math.max(...ys)+cam.margin)*CH));
@@ -2651,7 +2681,7 @@ function triangulate(lines){
 /* Aus den Spitzen aller Kameras einen Board-Punkt bestimmen: je Kamera liefert die x-Position eine Gerade
    auf dem Board (gilt für flache und schräge Kameras), mehrere Geraden ergeben den Schnittpunkt.
    Sieht nur eine schräge Kamera den Dart, reicht ihre Homographie allein. */
-const lineOf=(c,t)=>{const [a1,a2,a3,c1,c2]=c.p;return [a1-t.x*c1,a2-t.x*c2,t.x-a3];};
+const lineOf=(c,t)=>{const [a1,a2,a3,c1,c2]=c.p,[x]=undN(c,t.x,t.y);return [a1-x*c1,a2-x*c2,x-a3];};
 const lineDist=(l,P)=>Math.abs(l[0]*P[0]+l[1]*P[1]-l[2])/(Math.hypot(l[0],l[1])||1);
 /* Kandidaten je Kamera: von Hand oder durch Würfe bestätigt nur eine, sonst alle zehn Drehungen */
 const altCache=new WeakMap();
@@ -2664,7 +2694,7 @@ let lastChoice=null;
 function locateOne(tips){
   const P=triangulate(tips.map(({c,t})=>lineOf(c,t)));if(P) return P;
   const one=tips.find(({c})=>c.angled&&c.H);
-  if(one){const Q=invH(one.c.H,one.t.x,one.t.y);if(Q&&Math.hypot(Q[0],Q[1])<=260) return Q;}
+  if(one){const Q=invH(one.c.H,...undN(one.c,one.t.x,one.t.y));if(Q&&Math.hypot(Q[0],Q[1])<=260) return Q;}
   return null;
 }
 /* Lage der 20 für unsichere Kameras über mehrere Würfe klären: Für jede Kombination der Drehungen wird
@@ -2787,10 +2817,11 @@ function camToggle(){
   cam.timer=setInterval(camTick,camTickMs());
 }
 /* Board-Raster wie bei Autodarts über das Kamerabild legen: Ringe und Segmentgrenzen über die Homographie */
-function drawOverlay(x,H,w,h,color){
+function drawOverlay(x,H,w,h,color,k=0){
   if(!H) return;
   x.save();x.strokeStyle=color||'rgba(47,224,192,.95)';x.lineWidth=Math.max(1,w/400);
-  const pt=(r,a)=>{const [u,v]=projH(H,r*Math.sin(a),r*Math.cos(a));return [u*w,v*h];};
+  // ideale Lage über die Linsenverzerrung ins echte Bild, damit das Raster auch am Rand auf den Drähten liegt
+  const pt=(r,a)=>{const [u,v]=projH(H,r*Math.sin(a),r*Math.cos(a)),[du,dv]=distPx(k,w,h,u*w,v*h);return [du,dv];};
   [170,162,107,99,15.9,6.35].forEach(r=>{x.beginPath();for(let k=0;k<=72;k++){const [px,py]=pt(r,k*5*Math.PI/180);k?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();});
   for(let k=0;k<20;k++){const a=(k*18+9)*Math.PI/180,[ax,ay]=pt(15.9,a),[bx,by]=pt(170,a);x.beginPath();x.moveTo(ax,ay);x.lineTo(bx,by);x.stroke();}
   // die 20 groß und mit Kontur, damit man sofort sieht, ob die Lage stimmt
@@ -2823,7 +2854,7 @@ function camPreview(){
         const el=document.getElementById('camdiag'+i);
         if(el) el.textContent=`Veränderung ${(n/m.n*100).toFixed(1).replace('.',',')} %${tip?', Spitze gefunden':''}`;
       }
-      if(c.angled) drawOverlay(x,c.H,CW,CH);
+      if(c.angled) drawOverlay(x,c.H,CW,CH,null,c.k||0);
       else{x.strokeStyle='rgba(244,210,60,.9)';x.lineWidth=1;x.strokeRect(0.5,m.y0+0.5,CW-1,m.y1-m.y0);
         x.strokeStyle='rgba(60,210,120,.95)';x.lineWidth=1.5;x.beginPath();x.moveTo(0,c.line[1]*CH);x.lineTo(CW,(c.line[0]+c.line[1])*CH);x.stroke();}
     }
@@ -2864,7 +2895,7 @@ function checkMoved(){
 function drawCal(){
   const cv=document.getElementById('calcv');if(!cv||!cam.calImg) return;
   const x=cv.getContext('2d');x.drawImage(cam.calImg,0,0,cv.width,cv.height);
-  if(cam.calFit) drawOverlay(x,cam.calFit.H,cv.width,cv.height);
+  if(cam.calFit) drawOverlay(x,cam.calFit.H,cv.width,cv.height,null,cam.calFit.k||0);
   cam.calPts.forEach((p,k)=>{x.fillStyle='#F4D23C';x.strokeStyle='#1F201D';x.lineWidth=2;x.beginPath();x.arc(p.ix*cv.width,p.iy*cv.height,9,0,7);x.fill();x.stroke();x.fillStyle='#1F201D';x.font='bold 12px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(String(k+1),p.ix*cv.width,p.iy*cv.height);});
 }
 function calSnap(){
@@ -2878,8 +2909,8 @@ function calClick(e){
   if(cam.calPts.length===CAL_PTS.length){
     let fit=fitCal(cam.calPts);
     if(fit.p&&fit.H&&cam.calImg){
-      const cv=cam.calImg,img=cv.getContext('2d').getImageData(0,0,cv.width,cv.height),ref=edgeRefine(img,hScale(fit.H,cv.width,cv.height));
-      if(ref.stats.count>=40&&ref.stats.rel<CAL_MAX){const pts=CAL_PTS.map(([,X,Y])=>{const [u,v]=projH(ref.H,X,Y);return {X,Y,ix:u/cv.width,iy:v/cv.height};});const f2=fitCal(pts);if(f2.p&&f2.H) fit=Object.assign(f2,{refPts:pts,stats:ref.stats,stats0:ref.stats,sharp:ref.stats.sharp,bright:boardBright(ref.E,ref.H)});}
+      const cv=cam.calImg,img=cv.getContext('2d').getImageData(0,0,cv.width,cv.height),ref=edgeRefine(img,hScale(fit.H,cv.width,cv.height),0);
+      if(ref.stats.count>=40&&ref.stats.rel<CAL_MAX){const pts=CAL_PTS.map(([,X,Y])=>{const [u,v]=projH(ref.H,X,Y);return {X,Y,ix:u/cv.width,iy:v/cv.height};});const f2=fitCal(pts);if(f2.p&&f2.H) fit=Object.assign(f2,{refPts:pts,stats:ref.stats,stats0:ref.stats,sharp:ref.stats.sharp,bright:boardBright(ref.E,ref.H,ref.k),k:ref.k});}
     }
     if(fit.p&&fit.H) cam.calFit=fit;
     else{cam.err='Die Kalibrierung ging nicht auf. Bitte die Punkte genauer setzen.';cam.calPts=[];}
@@ -2917,7 +2948,7 @@ async function camAutoCal(i,opt={}){
   }
   const fit=fitCal(pts);if(!fit.p||!fit.H) return {ok:false,why:'Die Kalibrierung ging nicht auf.'};
   const v=cam.videos[i];
-  cam.cal[cam.slots[i]]=Object.assign({pts,ar:v.videoWidth/v.videoHeight,thumb:thumbOf(i),auto:true,stats:best.stats,stats0:best.stats,sharp:best.sharp,bright:best.bright},extra,fit);
+  cam.cal[cam.slots[i]]=Object.assign({pts,ar:v.videoWidth/v.videoHeight,thumb:thumbOf(i),auto:true,stats:best.stats,stats0:best.stats,sharp:best.sharp,bright:best.bright,k:best.k||0},extra,fit);
   store.set('dart.camcal',cam.cal);cam.masks=[];cam.moved[i]=false;cam.ref=[];cam.prev=[];cam.health[i]='';
   return best;
 }
@@ -2932,8 +2963,9 @@ async function camAutoAll(onlyNeeded){
     const r=await camAutoCal(i,{keepRot:onlyNeeded&&!!cam.cal[cam.slots[i]]});
     msg.push(r.ok?`Kamera ${i+1} kalibriert, ${r.stats.rel.toFixed(2).replace('.',',')} %${r.stats.rel<CAL_OK?'':' (knapp)'}`:`Kamera ${i+1}: ${r.why}`);
   }
-  const cal=[0,1,2].map(calOf).filter(Boolean);
-  if(cal.length&&cal.length<3){
+  // zählt, wie viele Kameras laufen: eine dritte, die gerade nicht kalibriert werden konnte, klärt die Lage später per Wurf
+  const cal=[0,1,2].map(calOf).filter(Boolean),running=[0,1,2].filter(i=>cam.videos[i]).length;
+  if(cal.length&&running<3){
     // zwei Geraden schneiden sich immer: die Lage der 20 lässt sich nur aus den Zahlen bestimmen
     cal.forEach(c=>{if(Array.isArray(c.alts)){c.globUnsure=true;delete c.alts;delete c.altCorr;}});store.set('dart.camcal',cam.cal);
     msg.push('Mit weniger als drei Kameras lässt sich die Lage der 20 nicht per Wurf prüfen, bitte am Raster kontrollieren');
@@ -2985,7 +3017,7 @@ function renderCam(){
     <p class="muted small camfps" id="camfps${i}"></p>
     ${cam.moved[i]?'<p class="err small">Das Bild weicht stark von der Kalibrierung ab. Wurde die Kamera bewegt? Bitte das Raster prüfen und neu kalibrieren.</p>':''}
     ${stale?'<p class="muted small">Die Auflösung hat ein anderes Seitenverhältnis als bei der Kalibrierung.</p>':''}
-    ${ok&&cc.stats?`<p class="${cc.stats.rel<CAL_OK?'muted':'warnt'} small">${statText(cc.stats)}</p>`:''}
+    ${ok&&cc.stats?`<p class="${cc.stats.rel<CAL_OK?'muted':'warnt'} small">${statText(cc.stats)}${Math.abs(cc.k||0)>0.005?', Linse korrigiert':''}</p>`:''}
     ${cam.health[i]?`<p class="warnt small">${esc(cam.health[i])}</p>`:''}
     ${ok&&Array.isArray(cc.alts)?'<p class="muted small">Lage der 20: wird mit den ersten Würfen bestätigt.</p>':''}
     <label class="olabel" for="camdev${i}">Gerät</label><select id="camdev${i}" class="pinput" data-camdev="${i}"><option value="">Keine Kamera</option>${cam.devices.map((d,j)=>`<option value="${j}" ${cam.slots[i]===d.id?'selected':''}>${esc(d.label)}</option>`).join('')}</select>
@@ -3579,7 +3611,7 @@ window.pfeilerlUpdate=()=>{
   document.getElementById('updx').onclick=()=>d.remove();
 };
 
-if(typeof window.__pfeilerlTest==='function') window.__pfeilerlTest({MODES,CATS,checkout,classify,fitCal,triangulate,startGame,throwDart,nextVisit,undo,getGame:()=>game,setup,loadRecords,onlClick,tvClick,profClick,coachClick,drawStats,sv,newAchievements,gameKey,VERSION,dupName,makeCode,endGameForTest:()=>endGame(),camErrText,CAM_MODES,fitH,projH,invH,isAngled,findTip,locate,ncc,autoCalibrate,fitEllipse,rotateAll,rotPending,confirmRotation,edgeRefine,edgeMeasure,edgeStats,edgePrep,hScale,edgeFit,acColorMask,acExtremes,candOf,voteRotation,getLastChoice:()=>lastChoice,acFindEllipse,acScore,acInit,acH,acRefine,acDigitCorr,acRotQ,untrusted,validGame,validCode,mergeBackup,quickModes,rememberPlayers,addRegular,localRecs,getOnl:()=>onl,getTv:()=>tv,els:null});
+if(typeof window.__pfeilerlTest==='function') window.__pfeilerlTest({MODES,CATS,checkout,classify,fitCal,triangulate,startGame,throwDart,nextVisit,undo,getGame:()=>game,setup,loadRecords,onlClick,tvClick,profClick,coachClick,drawStats,sv,newAchievements,gameKey,VERSION,dupName,makeCode,endGameForTest:()=>endGame(),camErrText,CAM_MODES,fitH,projH,invH,isAngled,findTip,locate,ncc,autoCalibrate,fitEllipse,rotateAll,rotPending,confirmRotation,edgeRefine,distPx,undistPx,fitLens,edgeMeasure,edgeStats,edgePrep,hScale,edgeFit,acColorMask,acExtremes,candOf,voteRotation,getLastChoice:()=>lastChoice,acFindEllipse,acScore,acInit,acH,acRefine,acDigitCorr,acRotQ,untrusted,validGame,validCode,mergeBackup,quickModes,rememberPlayers,addRegular,localRecs,getOnl:()=>onl,getTv:()=>tv,els:null});
 applyTheme();
 renderSetup();
 })();
