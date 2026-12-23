@@ -145,6 +145,9 @@ table.cricket{width:100%;border-collapse:collapse;background:var(--surface);bord
 .key.dim{color:var(--muted);background:var(--bg);border-style:dashed}
 .key:disabled{opacity:.2;cursor:default}
 .key.k25{grid-column:span 2}.key.kb{grid-column:span 3}
+/* Modus mit wenigen Zahlen (Cricket): 15 16 17 18 / 19 20 25 Bull, passt am Handy ohne Scrollen */
+.keys.few{grid-template-columns:repeat(4,1fr)}
+.keys.few .k25,.keys.few .kb{grid-column:span 1}
 .controls{position:sticky;bottom:env(safe-area-inset-bottom,0px);display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;padding:8px 0 4px;background:var(--bg)}
 .controls button{padding:14px 8px;border-radius:10px;font-weight:600}
 .controls .sec{background:var(--surface);border:1px solid var(--line)}
@@ -376,6 +379,8 @@ h2 .muted{font-family:'Barlow',system-ui,sans-serif;font-size:15px;font-weight:5
 }
 @media (max-height: 700px) and (orientation: portrait){
   #score.many~#pad .key{height:44px}
+  .cricket td{height:26px}
+  .cricket tbody th,.cricket tbody td{padding-top:1px;padding-bottom:1px;font-size:18px}
   .game .turn{margin:6px 0 4px;min-height:48px}
 }
 /* Handy quer: Aufnahme und Steuerung oben, Spielstand darunter scrollbar */

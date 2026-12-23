@@ -171,6 +171,9 @@ table.cricket{width:100%;border-collapse:collapse;background:var(--surface);bord
 .key.dim{color:var(--muted);background:var(--bg);border-style:dashed}
 .key:disabled{opacity:.2;cursor:default}
 .key.k25{grid-column:span 2}.key.kb{grid-column:span 3}
+/* Modus mit wenigen Zahlen (Cricket): 15 16 17 18 / 19 20 25 Bull, passt am Handy ohne Scrollen */
+.keys.few{grid-template-columns:repeat(4,1fr)}
+.keys.few .k25,.keys.few .kb{grid-column:span 1}
 .controls{position:sticky;bottom:env(safe-area-inset-bottom,0px);display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;padding:8px 0 4px;background:var(--bg)}
 .controls button{padding:14px 8px;border-radius:10px;font-weight:600}
 .controls .sec{background:var(--surface);border:1px solid var(--line)}
@@ -402,6 +405,8 @@ h2 .muted{font-family:'Barlow',system-ui,sans-serif;font-size:15px;font-weight:5
 }
 @media (max-height: 700px) and (orientation: portrait){
   #score.many~#pad .key{height:44px}
+  .cricket td{height:26px}
+  .cricket tbody th,.cricket tbody td{padding-top:1px;padding-bottom:1px;font-size:18px}
   .game .turn{margin:6px 0 4px;min-height:48px}
 }
 /* Handy quer: Aufnahme und Steuerung oben, Spielstand darunter scrollbar */
@@ -470,7 +475,7 @@ details.more[open]>summary{margin-bottom:10px}
 (function(){
 'use strict';
 // Wird von scripts/build.mjs durch die Version aus package.json ersetzt
-const VERSION='1.8.0'.startsWith('__')?'Entwicklung':'1.8.0';
+const VERSION='1.8.1'.startsWith('__')?'Entwicklung':'1.8.1';
 const SEGS=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const store={
   get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},
@@ -673,6 +678,7 @@ const MODES={
     },
     mpr:p=>p.darts?p.totalMarks/(p.darts/3):0,
     targets:()=>CRICKET,
+    padNums:[15,16,17,18,19,20],// alles andere zählt nicht: „Daneben“
     board(g){
       const ps=g.players,cur=i=>i===g.cur&&!g.winner?'cur':'';
       return `<div class="tw"><table class="cricket"><thead><tr><th><span class="vh">Feld</span></th>${ps.map((p,i)=>`<th class="${cur(i)}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${
@@ -1319,7 +1325,7 @@ function startGame(fromSaved,cfg){
   <div id="score"></div>
   <div class="turn"><div class="hint" id="hint" aria-live="polite"></div><div class="visit" id="visit"></div></div>
   <p class="camline" id="camstat"${cam.active?'':' hidden'}>${esc(cam.last||'Kamera aktiv')}</p>
-  <div class="pad" id="pad"><div class="mods"><button id="mD" class="mod" aria-pressed="false">Double</button><button id="mT" class="mod" aria-pressed="false">Triple</button></div><div class="keys">${Array.from({length:20},(_,i)=>`<button class="key" data-n="${i+1}">${i+1}</button>`).join('')}<button class="key k25" data-n="25">25</button><button class="key kb" data-n="50">Bull</button></div></div>
+  <div class="pad" id="pad"><div class="mods"><button id="mD" class="mod" aria-pressed="false">Double</button><button id="mT" class="mod" aria-pressed="false">Triple</button></div><div class="keys${m.padNums?' few':''}">${(m.padNums||Array.from({length:20},(_,i)=>i+1)).map(n=>`<button class="key" data-n="${n}">${n}</button>`).join('')}<button class="key k25" data-n="25">25</button><button class="key kb" data-n="50">Bull</button></div></div>
   <nav class="controls"><button class="sec" id="undo">Rückgängig</button><button class="sec" id="miss">Daneben</button><button class="primary" id="next">Weiter</button><p class="kbhelp">Tastatur: Zahl tippen, <kbd>D</kbd> Double, <kbd>T</kbd> Triple, <kbd>B</kbd> Bull, <kbd>0</kbd> Daneben, <kbd>Enter</kbd> Weiter, <kbd>⌫</kbd> Rückgängig</p></nav>
   <div id="ov"></div></div>`;
   document.getElementById('pad').addEventListener('click',e=>{

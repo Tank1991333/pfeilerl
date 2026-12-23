@@ -27,7 +27,7 @@ Keine Abhängigkeiten, nur Node 18 oder neuer.
 ## Zentrale Konzepte
 
 **Spielmodi** stehen im Objekt `MODES`. Jeder Modus ist ein Objekt mit:
-`cat` ('spiel' | 'party' | 'training'), `name`, `desc`, `options` (Liste `{key,label,choices:[[wert,'Text']]}`), `sub(opts)`, `init(g)`, `dart(g,p,d)`, optional `startVisit`, `endVisit`, `afterVisit`, `onRound`, `keepTurn`, `beforeNext`, `targets(g)`, `board(g)`, `hint(g,p)`, `prompt(g,p)` (Sprachansage), `aim(g,p,bot)` (Zielwahl des Computers), `stats(g)`, `record(g,p)` (was in die Statistik geht), `statKind` ('score' | 'low' | 'darts' | 'top' | 'avg' | 'wins'), `scoreCall` (Punkte ansagen), `minPlayers`.
+`cat` ('spiel' | 'party' | 'training'), `name`, `desc`, `options` (Liste `{key,label,choices:[[wert,'Text']]}`), `sub(opts)`, `init(g)`, `dart(g,p,d)`, optional `startVisit`, `endVisit`, `afterVisit`, `onRound`, `keepTurn`, `beforeNext`, `targets(g)`, `padNums` (nur diese Zahlen im Tastenfeld, etwa Cricket 15–20), `board(g)`, `hint(g,p)`, `prompt(g,p)` (Sprachansage), `aim(g,p,bot)` (Zielwahl des Computers), `stats(g)`, `record(g,p)` (was in die Statistik geht), `statKind` ('score' | 'low' | 'darts' | 'top' | 'avg' | 'wins'), `scoreCall` (Punkte ansagen), `minPlayers`.
 
 **Neuen Modus hinzufügen:** Eintrag in `MODES` (bzw. im `Object.assign(MODES,…)`-Block), Standardoptionen in `DEFAULTS.opts`, `aim` für den Computer nicht vergessen. `npm test` spielt jeden Modus automatisch mit drei Computer-Gegnern durch.
 

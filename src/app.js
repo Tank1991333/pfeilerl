@@ -204,6 +204,7 @@ const MODES={
     },
     mpr:p=>p.darts?p.totalMarks/(p.darts/3):0,
     targets:()=>CRICKET,
+    padNums:[15,16,17,18,19,20],// alles andere zählt nicht: „Daneben“
     board(g){
       const ps=g.players,cur=i=>i===g.cur&&!g.winner?'cur':'';
       return `<div class="tw"><table class="cricket"><thead><tr><th><span class="vh">Feld</span></th>${ps.map((p,i)=>`<th class="${cur(i)}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${
@@ -850,7 +851,7 @@ function startGame(fromSaved,cfg){
   <div id="score"></div>
   <div class="turn"><div class="hint" id="hint" aria-live="polite"></div><div class="visit" id="visit"></div></div>
   <p class="camline" id="camstat"${cam.active?'':' hidden'}>${esc(cam.last||'Kamera aktiv')}</p>
-  <div class="pad" id="pad"><div class="mods"><button id="mD" class="mod" aria-pressed="false">Double</button><button id="mT" class="mod" aria-pressed="false">Triple</button></div><div class="keys">${Array.from({length:20},(_,i)=>`<button class="key" data-n="${i+1}">${i+1}</button>`).join('')}<button class="key k25" data-n="25">25</button><button class="key kb" data-n="50">Bull</button></div></div>
+  <div class="pad" id="pad"><div class="mods"><button id="mD" class="mod" aria-pressed="false">Double</button><button id="mT" class="mod" aria-pressed="false">Triple</button></div><div class="keys${m.padNums?' few':''}">${(m.padNums||Array.from({length:20},(_,i)=>i+1)).map(n=>`<button class="key" data-n="${n}">${n}</button>`).join('')}<button class="key k25" data-n="25">25</button><button class="key kb" data-n="50">Bull</button></div></div>
   <nav class="controls"><button class="sec" id="undo">Rückgängig</button><button class="sec" id="miss">Daneben</button><button class="primary" id="next">Weiter</button><p class="kbhelp">Tastatur: Zahl tippen, <kbd>D</kbd> Double, <kbd>T</kbd> Triple, <kbd>B</kbd> Bull, <kbd>0</kbd> Daneben, <kbd>Enter</kbd> Weiter, <kbd>⌫</kbd> Rückgängig</p></nav>
   <div id="ov"></div></div>`;
   document.getElementById('pad').addEventListener('click',e=>{
