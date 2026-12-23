@@ -37,6 +37,12 @@ Keine Abhängigkeiten, nur Node 18 oder neuer.
 
 **Ablauf einer Aufnahme:** `throwDart(d)` → `MODES[mode].dart()` → nach 3 Darts `locked` → `nextVisit()` → `endVisit` → `advance()` (überspringt ausgeschiedene Spieler, erhöht `round` beim Umlauf) → `onRound` → `startVisit`.
 
+**„Weiter“:** Knopf und Taste rufen `tapNext()` auf, nicht `nextVisit()`. Es ignoriert einen zweiten Tipp innerhalb von 700 ms und einen Tipp bis 2,5 s, nachdem die Kamera den Wechsel selbst ausgelöst hat (`cam.pulledAt`), solange noch kein Dart geworfen ist. Gehaltene Tasten zählen nur einmal.
+
+**Finish-Vorschläge:** `checkout(rest,darts,regel)` bewertet jeden Weg nach Aufwand (`DARTS`: Single leicht, Triple und Double schwerer, Lieblings-Doubles D20, D16 billiger) und nimmt den leichtesten, daher 52 = 12 D20.
+
+**Regeln, die leicht kaputtgehen:** Modi mit `keepTurn` (Checkout-Training, 121, Catch 40) führen den Rest in `p.rem`, nicht in `p.score`. Überwerfen im Checkout-Training kostet die restlichen Darts der Aufnahme. Cricket-Marks zählen nur, wenn sie schließen oder punkten. Die Doppelquote zählt nur Spiele mit Double-Out. Bei Sätzen wechselt der Anwurf je Satz (`setStarter`). Die Summe der Aufnahme (`showSum`) erscheint nur bei `scoreCall` oder `visitSum`.
+
 **Tastatur (PC):** `gameKey(e)` im Abschnitt Spiel. Zahl tippen (1, 2 und 5 warten 700 ms auf eine zweite Ziffer), `D`/`T` Double/Triple, `B` Bull, `0` Daneben, Enter/Leertaste Weiter, Rücktaste/`z` Rückgängig, Esc bricht ab. Die Hilfezeile `.kbhelp` erscheint nur bei Maus und Tastatur.
 
 **Statistik:** Beendete Spiele werden als Datensatz gespeichert (`buildRecord`), lokal in `dart.records` und auf claude.ai zusätzlich privat in der Datenbank unter `data/users/<id>/games`. Pro Spieler: Name, Sieg, Darts, Trefferbild `hm` (Schlüssel wie `T20`, `S5`, `D16`, `25`, `50`, `0`), Dart-Set und modusspezifische Werte aus `record()`.

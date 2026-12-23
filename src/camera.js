@@ -35,6 +35,11 @@ function camErrText(e){
   if(n==='NotReadableError'||n==='TrackStartError'||n==='AbortError') return `Die Kamera wird gerade von einem anderen Programm benutzt. Läuft Autodarts, Teams, Zoom oder die Kamera-App, schließ es ganz (auch im Infobereich der Taskleiste) und tipp erneut auf „Kameras suchen“. (${n})`;
   return `Die Kamera ließ sich nicht starten. (${n})`;
 }
+function numberLabels(list){
+  const total={},seen={};list.forEach(d=>{total[d.label]=(total[d.label]||0)+1;});
+  list.forEach(d=>{const l=d.label;if(total[l]>1){seen[l]=(seen[l]||0)+1;d.label=`${l} (${seen[l]})`;}});
+  return list;
+}
 async function camScan(){
   cam.err='';
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){cam.err='Dieser Browser erlaubt hier keinen Kamerazugriff. Nutze die installierbare Version im Browser am PC.';return;}
@@ -43,7 +48,7 @@ async function camScan(){
   const all=await navigator.mediaDevices.enumerateDevices();
   cam.devices=all.filter(d=>d.kind==='videoinput').map((d,i)=>({id:d.deviceId,label:d.label||('Kamera '+(i+1))}));
   // gleiche Namen (etwa dreimal „USB Camera“) durchnummerieren, damit man sie auseinanderhält
-  const seen={};cam.devices.forEach(d=>{const n=cam.devices.filter(e=>e.label===d.label).length;if(n>1){seen[d.label]=(seen[d.label]||0)+1;d.label+=` (${seen[d.label]})`;}});
+  numberLabels(cam.devices);
   const ids=cam.devices.map(d=>d.id);
   for(let i=0;i<3;i++) if(!cam.slots[i]||!ids.includes(cam.slots[i])) cam.slots[i]=ids.find(id=>!cam.slots.includes(id))||null;
   store.set('dart.camslots',cam.slots);
@@ -546,7 +551,7 @@ function edgeRefine(img,Hpx,k0=0){
   for(let it=0;it<10;it++){
     C=edgeMeasure(E,H,it<3,k);if(C.length<40) break;
     let H2;
-    if(it>=2){const L=fitLens(C,W,Hh);H2=L.H;k=L.k;}else H2=edgeFit(C,W,Hh,k);
+    if(it>=2){const L=fitLens(C,W,Hh);H2=L.H;if(H2) k=L.k;}else H2=edgeFit(C,W,Hh,k);
     if(!H2) break;
     const moved=AC_REF.reduce((m,[X,Y])=>{const a=projH(H,X,Y),b=projH(H2,X,Y);return Math.max(m,Math.hypot(a[0]-b[0],a[1]-b[1]));},0);
     H=H2;if(it>=4&&moved<0.05) break;
@@ -820,13 +825,13 @@ function camPreview(){
 }
 function drawMiniBoard(){
   const cv=document.getElementById('camboard');if(!cv) return;
-  const x=cv.getContext('2d'),W=cv.width,c=W/2,sc=(W/2-6)/170;
+  const x=cv.getContext('2d'),W=cv.width,c=W/2,sc=(W/2-17)/170;// außen Platz für die 20
   x.clearRect(0,0,W,W);
-  x.fillStyle='#1F201D';x.beginPath();x.arc(c,c,170*sc+4,0,7);x.fill();
+  x.fillStyle='#1F201D';x.beginPath();x.arc(c,c,c-1,0,7);x.fill();
   x.strokeStyle='#A39C8A';x.lineWidth=1;
   [170,162,107,99,15.9,6.35].forEach(r=>{x.beginPath();x.arc(c,c,r*sc,0,7);x.stroke();});
   for(let k=0;k<20;k++){const a=(k*18-9-90)*Math.PI/180;x.beginPath();x.moveTo(c+15.9*sc*Math.cos(a),c+15.9*sc*Math.sin(a));x.lineTo(c+170*sc*Math.cos(a),c+170*sc*Math.sin(a));x.stroke();}
-  x.fillStyle='#EAE4D3';x.font='600 9px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('20',c,5);
+  x.fillStyle='#EAE4D3';x.font='600 11px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('20',c,9);
   if(cam.lastP){const [X,Y]=cam.lastP;x.fillStyle='#F4D23C';x.strokeStyle='#1F201D';x.lineWidth=2;x.beginPath();x.arc(c+X*sc,c-Y*sc,5,0,7);x.fill();x.stroke();}
 }
 /* Kleines Graustufenbild zum Erkennen verrutschter Kameras (Kalibrierung beim Start prüfen) */
@@ -911,7 +916,9 @@ async function camAutoCal(i,opt={}){
 }
 /* Alle Kameras nacheinander; onlyNeeded: nur nicht kalibrierte oder verrutschte */
 async function camAutoAll(onlyNeeded){
-  const todo=[0,1,2].filter(i=>cam.videos[i]&&(!onlyNeeded||!calOf(i)||cam.moved[i]));
+  // auch automatische Kalibrierungen von vor der Linsenkorrektur (ohne k) einmal erneuern, die Lage der 20 bleibt
+  const old=c=>!!(c&&c.auto&&c.k===undefined);
+  const todo=[0,1,2].filter(i=>cam.videos[i]&&(!onlyNeeded||!calOf(i)||cam.moved[i]||old(calOf(i))));
   if(!todo.length) return;
   const msg=[];
   for(const i of todo){

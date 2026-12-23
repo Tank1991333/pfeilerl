@@ -170,6 +170,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    ok(/Zulassen/.test(api.camErrText({name:'NotAllowedError'}))&&/Windows/.test(api.camErrText({name:'NotAllowedError'})),'Verweigert: Hinweis auf Browser und Windows');
    ok(/anderen Programm/.test(api.camErrText({name:'NotReadableError'})),'Belegt: Hinweis auf anderes Programm');
    ok(/Keine Kamera/.test(api.camErrText({name:'NotFoundError'})),'Nicht gefunden: Hinweis auf USB');
+   ok(api.numberLabels(['USB','USB','Logi','USB'].map(label=>({label}))).map(d=>d.label).join()==='USB (1),USB (2),Logi,USB (3)','Gleiche Kameranamen werden alle durchnummeriert');
    ok(/\(Seltsam\)/.test(api.camErrText({name:'Seltsam'})),'Unbekannt: Fehlername wird angezeigt');}
 
   console.log('Online: Codes und Aufräumen');
@@ -236,6 +237,63 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const flat=mkCam(0.3,260,8,0.6,16/9);
    ok(!api.fitCal(CAL.map(([X,Y])=>{const [ix,iy]=flat(X,Y);return {X,Y,ix,iy};})).angled,'Flach blickende Kamera wird als flach erkannt');
    ok(api.ncc([1,2,3,4,5],[2,4,6,8,10])>0.99&&api.ncc([1,2,3,4,5],[5,4,3,2,1])<0,'Bildvergleich: Helligkeit egal, Verschiebung erkannt');}
+
+  console.log('Spielablauf');
+  {const T=(seg,mult=1)=>({seg,mult}),P=(...n)=>n.map(name=>({name}));
+   const go=(mode,opts,players=P('Anna','Ben'))=>{const e=env();e.api.setup.mode=mode;Object.assign(e.api.setup.opts[mode],opts||{});e.api.setup.players=players;e.api.startGame(false);return e;};
+   const th=(api,...ds)=>ds.forEach(d=>api.throwDart(d));
+   {const {api}=env(),w=(n,d,o)=>(api.checkout(n,d,o)||[]).join(' ');
+    ok(w(52,3,'double')==='12 D20'&&w(46,2,'double')==='6 D20'&&w(90,3,'double')==='T18 D18'&&w(50,1,'double')==='Bull'&&w(3,1,'straight')==='3','Übliche Finish-Wege: 52 = 12 D20, 90 = T18 D18, Single-Out 3 = 3');
+    // jeder Vorschlag muss aufgehen, mit erlaubtem letzten Dart, und nichts Checkbares darf fehlen
+    const V={'25':25,Bull:50};for(let k=1;k<=20;k++){V[k]=k;V['D'+k]=2*k;V['T'+k]=3*k;}
+    const L=Object.keys(V),F={double:L.filter(k=>/^D|Bull/.test(k)),master:L.filter(k=>/^[DT]|Bull/.test(k)),straight:L},sums=[new Set([0])];
+    for(let n=1;n<=2;n++){sums[n]=new Set(sums[n-1]);for(const x of sums[n-1]) for(const k of L) sums[n].add(x+V[k]);}
+    let bad=[];for(const o in F) for(let n=1;n<=3;n++) for(let q=1;q<=181;q++){const c=api.checkout(q,n,o),e=F[o].some(f=>sums[n-1].has(q-V[f]));if(!!c!==e||(c&&(c.length>n||c.reduce((x,l)=>x+V[l],0)!==q||!F[o].includes(c[c.length-1])))) bad.push(o+n+':'+q);}
+    ok(!bad.length,'Alle Finish-Wege von 1 bis 181 rechnerisch richtig, für jede Finish-Regel',bad.slice(0,5).join(', '));}
+   {const {api,els}=go('c121');th(api,T(20,3),T(20,2),T(20,2));const p=api.getGame().players[0];
+    ok(/zurück auf 121/.test(els.hint.innerHTML)&&p.used===3,'121 Checkout: Überworfen nennt den richtigen Rest',els.hint.innerHTML);}
+   {const {api}=go('ct',{darts:3,range:'low'});const g=api.getGame();g.players[0].rem=g.players[0].visitStart=20;th(api,T(20,3));api.nextVisit(false);
+    ok(api.getGame().cur===1&&api.getGame().players[0].att===1,'Checkout-Training: Überwerfen beendet die Aufnahme');}
+   {const {api,els}=go('killer',{},P('Anna','Ben','Cleo'));api.getGame().players[1].out=true;th(api,T(0,0),T(0,0),T(0,0));const t=els.next.textContent;api.nextVisit(false);
+    ok(t==='Weiter zu Cleo'&&api.getGame().cur===2,'„Weiter zu …“ überspringt ausgeschiedene Spieler',t);}
+   {const {api}=go('x01',{start:101,in:'double',out:'double'});th(api,T(20,2),T(20,3),T(1));const p=api.getGame().players[0];
+    ok(api.getGame().bust&&p.score===101&&!p.isIn,'Double-In: Überwerfen macht auch den Einstieg ungültig');}
+   {const {api}=go('x01',{start:101,in:'straight',out:'straight',legs:2,sets:2});const st=[];
+    // Anwurf je Leg mitschreiben: wer beginnt, gewinnt sofort mit 101
+    for(let k=0;k<3&&!api.getGame().winner;k++){st.push(api.getGame().cur);th(api,T(20,3),T(20,2),T(1));api.nextVisit(false);}
+    ok(st.join()==='0,1,0','X01: Anwurf wechselt mit jedem Leg',st.join());
+    const g=api.getGame();ok(g.players[0].sets===1&&g.cur===1,'X01: neuer Satz beginnt beim anderen Spieler',g.players[0].sets+' '+g.cur);}
+   {const {api}=go('cricket');th(api,T(20,3),T(20,1),T(5));let p=api.getGame().players[0];const a1=p.totalMarks,pt=p.points;api.getGame().players[1].marks[20]=3;api.nextVisit(false);api.nextVisit(false);th(api,T(20,3));p=api.getGame().players[0];
+    ok(a1===4&&pt===20&&p.totalMarks===4&&p.points===20,'Cricket: Treffer auf überall geschlossene Felder zählen nicht als Marks',[a1,pt,p.totalMarks,p.points].join());}
+   {const {api}=go('x01',{start:501,in:'straight',out:'double',legs:1,sets:1});th(api,T(20,3));api.nextVisit(false);const p=api.getGame().players[0];
+    ok(p.darts===3&&Object.values(p.hm).reduce((x,y)=>x+y,0)===3,'Weiter nach einem Dart: Fehlwürfe stehen auch im Trefferbild');
+    {const e=go('x01');th(e.api,T(20,3));e.api.getGame().screen='ABCD';e.api.undo();ok(e.api.getGame().screen==='ABCD'&&!e.api.getGame().visit.length,'Rückgängig behält den Code des großen Bildschirms');}
+    api.tapNext();ok(api.getGame().cur===1&&api.getGame().players[1].darts===0,'Doppelter Tipp auf „Weiter“ überspringt niemanden');}
+   {const {api}=env(),a=api.agg([{darts:9,scored:101,coAtt:4,coHit:1},{darts:9,scored:101,coAtt:0,coHit:1}],'x01');
+    ok(a.coq===25,'Doppelquote ohne Spiele mit freiem Finish',a.coq);
+    ok(api.freeName([{name:'Spieler 2'},{name:'Spieler 3'}])==='Spieler 4'&&api.freeName([{name:'Anna'}])==='Spieler 2','Neuer Spieler bekommt einen freien Namen');}
+   // Zufallsspiele in allen Modi: Stand bleibt stimmig, Rückgängig stellt jeden Schritt exakt wieder her
+   {const probs=[],rnd=Math.random;let steps=0,sd=20261223;
+    // fester Startwert: jeder Lauf spielt dieselben Zufallsspiele
+    Math.random=()=>{sd=(sd+0x6D2B79F5)|0;let t=Math.imul(sd^(sd>>>15),1|sd);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};
+    for(const mode of Object.keys(env().api.MODES)) for(let r=0;r<2;r++){
+      const {api,els}=go(mode,{},P('Anna','Ben','Cleo')),m=api.MODES[mode];
+      for(let k=0;k<400&&!api.getGame().winner;k++){
+        const g0=JSON.stringify(api.getGame()),g=api.getGame(),q=Math.random();
+        if(g.locked||g.legDone||q<0.05) api.nextVisit(false);
+        else{const aim=m.aim(g,g.players[g.cur],{s:9});th(api,q<0.6?aim:q<0.7?T(0,0):q<0.8?T(25,1+(q*1000|0)%2):T(1+(q*1e4|0)%20,1+(q*1e5|0)%3));}
+        const h=api.getGame();steps++;
+        const txt=els.hint.innerHTML+els.score.innerHTML+els.visit.innerHTML+els.next.textContent;
+        if(/undefined|NaN|(?<!auf )null|Infinity/.test(txt)) probs.push(mode+': '+txt.match(/.{0,30}(undefined|NaN|(?<!auf )null|Infinity)/)[0]);
+        if(h.visit.length>3||!(h.cur>=0&&h.cur<3)||(h.players[h.cur].out&&!h.winner&&!h.locked)) probs.push(mode+': Reihenfolge');
+        if(mode==='x01'&&h.players.some(p=>p.score<0||p.score===1)) probs.push('x01: Rest');
+        if(k%7===0&&!h.winner){const g1=JSON.stringify(h);api.undo();if(JSON.stringify(api.getGame())!==g0) probs.push(mode+': Rückgängig');else{// denselben Schritt noch einmal
+          const x=JSON.parse(g1),y=JSON.parse(g0);if(x.visit.length>y.visit.length&&!y.locked) api.throwDart(x.visit[x.visit.length-1]);else api.nextVisit(false);if(JSON.stringify(api.getGame())!==g1) probs.push(mode+': Wiederholen');}}
+      }}
+    Math.random=rnd;
+    ok(!probs.length&&steps>2000,'Zufallsspiele in allen Modi: Anzeige, Reihenfolge und Rückgängig stimmen ('+steps+' Schritte)',[...new Set(probs)].slice(0,8).join(' | '));}}
+  {const A=env({withClaude:true});A.api.setup.players=[{name:'Anna'},{name:'Anna'}];await A.api.onlClick({dataset:{act:'onlcreate'}});await sleep(5);
+   ok(!A.api.getGame()&&!A.api.getOnl(),'Online mit doppelten Namen: kein Absturz, kein halb offenes Online-Spiel');}
 
   console.log('Kamera: automatische Kalibrierung');
   {const {api}=env();
